@@ -591,5 +591,72 @@ class ExampleRobolectricTest {
 
     reloaded.clearAllBookmarks()
   }
+
+  @Test
+  fun `test BrowserSettingsManager pull to refresh defaults on and persists toggles`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("webcade_browser_settings_pref", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+
+    val manager = com.example.browser.BrowserSettingsManager(context)
+    assertTrue(manager.isPullToRefreshEnabled.value)
+
+    assertFalse(manager.togglePullToRefresh())
+    assertFalse(manager.isPullToRefreshEnabled.value)
+
+    val reloaded = com.example.browser.BrowserSettingsManager(context)
+    assertFalse(reloaded.isPullToRefreshEnabled.value)
+
+    reloaded.setPullToRefreshEnabled(true)
+    assertTrue(reloaded.isPullToRefreshEnabled.value)
+  }
+
+  @Test
+  fun `test PullToRefreshWebContainer triggers refresh on downward pull and respects disabled state`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val childView = android.view.View(context).apply {
+      layout(0, 0, 1080, 1920)
+    }
+    val container = com.example.browser.PullToRefreshWebContainer(context, childView).apply {
+      layout(0, 0, 1080, 1920)
+    }
+
+    var refreshCount = 0
+    var latestProgress = 0f
+    container.onRefreshTriggered = { refreshCount++ }
+    container.onPullStateChange = { progress, _ -> latestProgress = progress }
+
+    fun dispatchGesture(downY: Float, moveY: Float, upY: Float) {
+      val down = android.view.MotionEvent.obtain(0L, 0L, android.view.MotionEvent.ACTION_DOWN, 540f, downY, 0)
+      val interceptedDown = container.onInterceptTouchEvent(down)
+      val move = android.view.MotionEvent.obtain(0L, 16L, android.view.MotionEvent.ACTION_MOVE, 540f, moveY, 0)
+      val interceptedMove = container.onInterceptTouchEvent(move)
+      if (interceptedDown || interceptedMove) {
+        val pullMove = android.view.MotionEvent.obtain(0L, 32L, android.view.MotionEvent.ACTION_MOVE, 540f, upY, 0)
+        container.onTouchEvent(pullMove)
+        pullMove.recycle()
+        val up = android.view.MotionEvent.obtain(0L, 48L, android.view.MotionEvent.ACTION_UP, 540f, upY, 0)
+        container.onTouchEvent(up)
+        up.recycle()
+      }
+      down.recycle()
+      move.recycle()
+    }
+
+    // 1. Enabled + large downward pull from top triggers refresh
+    container.isPullToRefreshEnabled = true
+    dispatchGesture(downY = 100f, moveY = 220f, upY = 480f)
+    assertEquals(1, refreshCount)
+
+    // 2. Small pull below threshold does NOT trigger refresh
+    dispatchGesture(downY = 100f, moveY = 170f, upY = 190f)
+    assertEquals(1, refreshCount)
+    assertEquals(0f, latestProgress, 0.001f)
+
+    // 3. Disabled in Quick Settings prevents interception and refresh
+    container.isPullToRefreshEnabled = false
+    dispatchGesture(downY = 100f, moveY = 220f, upY = 520f)
+    assertEquals(1, refreshCount)
+  }
 }
 

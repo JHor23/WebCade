@@ -183,8 +183,8 @@ fun HomeLibraryHub(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Unified Segmented Hub Switcher (Bookmarks | Recent | Platforms)
             Row(
@@ -192,7 +192,7 @@ fun HomeLibraryHub(
                     .fillMaxWidth()
                     .background(DarkSurfaceElevated, RoundedCornerShape(12.dp))
                     .border(1.dp, DarkBorder, RoundedCornerShape(12.dp))
-                    .padding(4.dp),
+                    .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 LibraryHubTabButton(
@@ -327,7 +327,7 @@ private fun LibraryHubTabButton(
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -396,37 +396,76 @@ private fun BookmarksLibrarySection(
             .distinct()
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Section Toolbar
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Unified Single-Row Toolbar: Folder Filters on left + Organize & + Add on right
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val pinnedCount = bookmarks.count { it.isPinned }
-            Row(
+            Box(
                 modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                contentAlignment = Alignment.CenterStart
             ) {
-                Text(
-                    text = "SAVED BOOKMARKS",
-                    color = CyberCyan,
-                    fontSize = 11.sp,
-                    lineHeight = 14.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
-                if (pinnedCount > 0) {
+                if (bookmarks.isEmpty()) {
                     Text(
-                        text = "• $pinnedCount pinned",
-                        color = GamerAmber,
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp,
+                        text = "0 saved",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
                         letterSpacing = 0.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium
                     )
+                } else {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(availableFilters) { filter ->
+                            val isSelected = selectedFilter.equals(filter, ignoreCase = true)
+                            val count = when (filter) {
+                                "All" -> bookmarks.size
+                                "Pinned" -> bookmarks.count { it.isPinned }
+                                else -> bookmarks.count { it.category.equals(filter, ignoreCase = true) }
+                            }
+                            Surface(
+                                onClick = { onSelectFilter(filter) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) CyberCyan else DarkSurfaceElevated,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) CyberCyan else DarkBorder
+                                ),
+                                modifier = Modifier.testTag("portal_bookmark_filter_${filter.lowercase().replace(" ", "_")}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (filter == "Pinned") {
+                                        Icon(
+                                            imageVector = Icons.Default.PushPin,
+                                            contentDescription = null,
+                                            tint = if (isSelected) DarkBackground else GamerAmber,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "$filter ($count)",
+                                        color = if (isSelected) DarkBackground else TextSecondary,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 13.sp,
+                                        letterSpacing = 0.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -446,7 +485,7 @@ private fun BookmarksLibrarySection(
                         modifier = Modifier.testTag("portal_bookmarks_organize_btn")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -459,7 +498,7 @@ private fun BookmarksLibrarySection(
                             Text(
                                 text = if (isOrganizeMode) "Done" else "Organize",
                                 color = if (isOrganizeMode) GamerAmber else TextSecondary,
-                                fontSize = 11.sp,
+                                fontSize = 10.5.sp,
                                 lineHeight = 13.sp,
                                 letterSpacing = 0.sp,
                                 fontWeight = FontWeight.Bold
@@ -476,9 +515,9 @@ private fun BookmarksLibrarySection(
                     modifier = Modifier.testTag("portal_new_bookmark_chip")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
@@ -489,64 +528,12 @@ private fun BookmarksLibrarySection(
                         Text(
                             text = "Add",
                             color = CyberCyan,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             lineHeight = 13.sp,
                             letterSpacing = 0.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
-                    }
-                }
-            }
-        }
-
-        // Folder Filter Strip
-        if (bookmarks.isNotEmpty() && availableFilters.size > 1) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(availableFilters) { filter ->
-                    val isSelected = selectedFilter.equals(filter, ignoreCase = true)
-                    val count = when (filter) {
-                        "All" -> bookmarks.size
-                        "Pinned" -> bookmarks.count { it.isPinned }
-                        else -> bookmarks.count { it.category.equals(filter, ignoreCase = true) }
-                    }
-                    Surface(
-                        onClick = { onSelectFilter(filter) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isSelected) CyberCyan else DarkSurfaceElevated,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSelected) CyberCyan else DarkBorder
-                        ),
-                        modifier = Modifier.testTag("portal_bookmark_filter_${filter.lowercase().replace(" ", "_")}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (filter == "Pinned") {
-                                Icon(
-                                    imageVector = Icons.Default.PushPin,
-                                    contentDescription = null,
-                                    tint = if (isSelected) DarkBackground else GamerAmber,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                            }
-                            Text(
-                                text = "$filter ($count)",
-                                color = if (isSelected) DarkBackground else TextSecondary,
-                                fontSize = 11.sp,
-                                lineHeight = 13.sp,
-                                letterSpacing = 0.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
                     }
                 }
             }
@@ -1059,22 +1046,22 @@ private fun RecentHistoryLibrarySection(
     onRemoveRecent: (String) -> Unit,
     onClearAll: () -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "RECENT GAMING WEBSITES",
-                color = NeonPurple,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (recentUrls.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${recentUrls.size} recent ${if (recentUrls.size == 1) "site" else "sites"} • tap to open",
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    letterSpacing = 0.sp,
+                    fontWeight = FontWeight.Medium
+                )
 
-            if (recentUrls.isNotEmpty()) {
                 Surface(
                     onClick = onClearAll,
                     shape = RoundedCornerShape(8.dp),
@@ -1266,18 +1253,9 @@ private fun PlatformsLibrarySection(
     onLaunchPlatform: (com.example.model.GamingPlatform) -> Unit,
     onBookmarkPlatform: (com.example.model.GamingPlatform) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "ALL GAMING SERVICES & PLATFORMS",
-            color = NeonGreen,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold
-        )
-
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             items(categories) { category ->
@@ -1292,13 +1270,13 @@ private fun PlatformsLibrarySection(
                     Text(
                         text = category,
                         color = if (isSelected) DarkBackground else TextSecondary,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         lineHeight = 13.sp,
                         letterSpacing = 0.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         softWrap = false,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                     )
                 }
             }

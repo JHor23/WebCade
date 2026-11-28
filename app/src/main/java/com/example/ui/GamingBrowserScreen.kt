@@ -32,6 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
@@ -39,31 +41,41 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.DarkBorder
 import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.DarkSurfaceElevated
+import com.example.ui.theme.NeonGreen
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.Toast
 import com.example.browser.AdBlockManager
 import com.example.browser.BrowserDataManager
+import com.example.browser.BrowserSettingsManager
 import com.example.browser.EncryptedTunnelManager
 import com.example.browser.GameAssetCacheManager
 import com.example.browser.GamingWebClient
@@ -122,6 +134,12 @@ fun GamingBrowserScreen(
     val encryptedTunnelManager = remember { EncryptedTunnelManager(context) }
     val isTunnelEnabled by encryptedTunnelManager.isTunnelEnabled.collectAsState()
     var isTunnelConfigDialogOpen by remember { mutableStateOf(false) }
+
+    val browserSettingsManager = remember { BrowserSettingsManager(context) }
+    val isPullToRefreshEnabled by browserSettingsManager.isPullToRefreshEnabled.collectAsState()
+    var pullProgress by remember { mutableFloatStateOf(0f) }
+    var isPullDragging by remember { mutableStateOf(false) }
+    var isPullRefreshing by remember { mutableStateOf(false) }
 
     val bookmarkManager = remember { BookmarkManager(context) }
     val bookmarks by bookmarkManager.bookmarks.collectAsState()
@@ -222,6 +240,16 @@ fun GamingBrowserScreen(
 
     val webState by gamingWebClient.webState.collectAsState()
 
+    LaunchedEffect(isPullRefreshing) {
+        if (isPullRefreshing) {
+            delay(350L)
+            withTimeoutOrNull(12_000L) {
+                snapshotFlow { webState.isLoading }.first { !it }
+            }
+            isPullRefreshing = false
+        }
+    }
+
     fun toggleAdBlocker() {
         val enabled = adBlockManager.toggleAdBlocker()
         val msg = if (enabled) {
@@ -241,6 +269,21 @@ fun GamingBrowserScreen(
             "Anti-DPI Encrypted Tunnel: ON (ISP Throttling & DPI Bypass Active)"
         } else {
             "Anti-DPI Encrypted Tunnel: OFF (Direct Connection)"
+        }
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    fun togglePullToRefresh() {
+        val enabled = browserSettingsManager.togglePullToRefresh()
+        if (!enabled) {
+            pullProgress = 0f
+            isPullDragging = false
+            isPullRefreshing = false
+        }
+        val msg = if (enabled) {
+            "Pull to Refresh: ON (Swipe down at top of page to reload)"
+        } else {
+            "Pull to Refresh: OFF"
         }
         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
@@ -471,6 +514,19 @@ fun GamingBrowserScreen(
                 onBackToHome = {
                     isAtHomePortal = true
                 },
+                isPullToRefreshEnabled = isPullToRefreshEnabled,
+                isPullRefreshing = isPullRefreshing,
+                isPullToRefreshAllowed = customFullscreenView == null && !isUrlBarVisible && !isHubOpen,
+                onPullStateChange = { progress, pulling ->
+                    pullProgress = progress
+                    isPullDragging = pulling
+                },
+                onPullToRefresh = {
+                    isPullRefreshing = true
+                    pullProgress = 0f
+                    isPullDragging = false
+                    webViewInstance?.reload()
+                },
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -529,6 +585,60 @@ fun GamingBrowserScreen(
                     color = CyberCyan,
                     trackColor = Color.Transparent
                 )
+            }
+
+            // 3. Floating Pull-to-Refresh Indicator (Only rendered while dragging or refreshing)
+            if ((isPullDragging && pullProgress > 0.05f) || isPullRefreshing) {
+                val cutoutInsets = rememberMenuCutoutInsets()
+                val density = LocalDensity.current
+                val effectiveProgress = if (isPullRefreshing) 1f else pullProgress.coerceIn(0f, 1.25f)
+                val isArmed = effectiveProgress >= 1f
+                val maxTravelPx = with(density) { (58.dp + cutoutInsets.top).toPx() }
+                val startOffsetPx = with(density) { (-36).dp.toPx() }
+                val translationY = startOffsetPx + (maxTravelPx - startOffsetPx) * effectiveProgress.coerceAtMost(1.1f)
+
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer {
+                            this.translationY = translationY
+                            alpha = effectiveProgress.coerceIn(0.25f, 1f)
+                        }
+                        .size(44.dp)
+                        .testTag("browser_pull_to_refresh_indicator"),
+                    shape = CircleShape,
+                    color = DarkSurface.copy(alpha = 0.96f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.5.dp,
+                        when {
+                            isPullRefreshing -> CyberCyan
+                            isArmed -> NeonGreen
+                            else -> DarkBorder
+                        }
+                    ),
+                    shadowElevation = 10.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (isPullRefreshing) {
+                            CircularProgressIndicator(
+                                color = CyberCyan,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = if (isArmed) "Release to Refresh" else "Pull to Refresh",
+                                tint = if (isArmed) NeonGreen else TextSecondary,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        rotationZ = effectiveProgress * 270f
+                                    }
+                            )
+                        }
+                    }
+                }
             }
 
             // 4. FULL-SCREEN QUICK SETTINGS & URL BAR: Only composed when requested via Phone Back button
@@ -618,6 +728,8 @@ fun GamingBrowserScreen(
                     isTunnelEnabled = isTunnelEnabled,
                     onToggleTunnel = { toggleTunnel() },
                     onOpenTunnelConfig = { isTunnelConfigDialogOpen = true },
+                    isPullToRefreshEnabled = isPullToRefreshEnabled,
+                    onTogglePullToRefresh = { togglePullToRefresh() },
                     onClearBrowserData = { isClearDataDialogOpen = true },
                     orientationMode = orientationMode,
                     onToggleOrientationMode = { toggleOrientation() },

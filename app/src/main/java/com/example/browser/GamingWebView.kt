@@ -3,14 +3,18 @@ package com.example.browser
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.FrameLayout
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -280,6 +284,154 @@ fun setupGamingWebSettings(
     } catch (_: Throwable) {}
 }
 
+class PullToRefreshWebContainer(
+    context: Context,
+    private val targetView: View
+) : FrameLayout(context) {
+
+    var isPullToRefreshEnabled: Boolean = true
+    var isRefreshing: Boolean = false
+    var canPullCheck: () -> Boolean = { true }
+    var onPullStateChange: (progress: Float, isPulling: Boolean) -> Unit = { _, _ -> }
+    var onRefreshTriggered: () -> Unit = {}
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.coerceAtLeast(8)
+    private val triggerDragPx = (110f * resources.displayMetrics.density).coerceAtLeast(100f)
+
+    private var startX = 0f
+    private var startY = 0f
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var isDraggingDown = false
+    private var disqualifiedForGesture = false
+    private var currentProgress = 0f
+
+    init {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
+        addView(
+            targetView,
+            LayoutParams(
+                LayoutParams.MATCH_PARENT,
+                LayoutParams.MATCH_PARENT
+            )
+        )
+    }
+
+    private fun isTargetAtTop(): Boolean {
+        return targetView.scrollY <= 0 && !targetView.canScrollVertically(-1)
+    }
+
+    private fun resetPullState() {
+        isDraggingDown = false
+        disqualifiedForGesture = false
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        if (currentProgress != 0f) {
+            currentProgress = 0f
+            onPullStateChange(0f, false)
+        } else {
+            onPullStateChange(0f, false)
+        }
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (!isPullToRefreshEnabled || isRefreshing || !canPullCheck()) {
+            if (isDraggingDown || currentProgress > 0f) {
+                resetPullState()
+            }
+            return false
+        }
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointerId = ev.getPointerId(0)
+                startX = ev.x
+                startY = ev.y
+                isDraggingDown = false
+                disqualifiedForGesture = !isTargetAtTop()
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                disqualifiedForGesture = true
+                if (isDraggingDown) {
+                    resetPullState()
+                }
+                return false
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (disqualifiedForGesture || ev.pointerCount > 1) {
+                    return false
+                }
+                val pointerIndex = ev.findPointerIndex(activePointerId)
+                if (pointerIndex < 0) return false
+                val dx = ev.getX(pointerIndex) - startX
+                val dy = ev.getY(pointerIndex) - startY
+
+                if (dy < -touchSlop || !isTargetAtTop()) {
+                    disqualifiedForGesture = true
+                    return false
+                }
+
+                if (dy > touchSlop * 1.5f && dy > abs(dx) * 1.5f) {
+                    isDraggingDown = true
+                    startY = ev.getY(pointerIndex)
+                    return true
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                resetPullState()
+            }
+        }
+        return false
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isPullToRefreshEnabled || isRefreshing || !canPullCheck()) {
+            resetPullState()
+            return false
+        }
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                resetPullState()
+                return false
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (!isDraggingDown) return false
+                val pointerIndex = event.findPointerIndex(activePointerId)
+                if (pointerIndex < 0) {
+                    resetPullState()
+                    return false
+                }
+                val rawDy = (event.getY(pointerIndex) - startY).coerceAtLeast(0f)
+                currentProgress = (rawDy / triggerDragPx).coerceIn(0f, 1.35f)
+                onPullStateChange(currentProgress, true)
+                return true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                val shouldTrigger = isDraggingDown && currentProgress >= 1f
+                resetPullState()
+                if (shouldTrigger) {
+                    onRefreshTriggered()
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                resetPullState()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+}
+
 @Composable
 fun GamingWebViewContainer(
     currentUrl: String,
@@ -288,6 +440,11 @@ fun GamingWebViewContainer(
     onWebViewReady: (WebView) -> Unit,
     onOrientationChange: (ScreenOrientationMode) -> Unit = {},
     onBackToHome: () -> Unit = {},
+    isPullToRefreshEnabled: Boolean = true,
+    isPullRefreshing: Boolean = false,
+    isPullToRefreshAllowed: Boolean = true,
+    onPullStateChange: (progress: Float, isPulling: Boolean) -> Unit = { _, _ -> },
+    onPullToRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -492,8 +649,19 @@ fun GamingWebViewContainer(
         }
     }
 
+    val pullContainer = remember(webView) {
+        PullToRefreshWebContainer(context, webView)
+    }
+
     AndroidView(
-        factory = { webView },
+        factory = { pullContainer },
+        update = { container ->
+            container.isPullToRefreshEnabled = isPullToRefreshEnabled
+            container.isRefreshing = isPullRefreshing
+            container.canPullCheck = { isPullToRefreshAllowed }
+            container.onPullStateChange = onPullStateChange
+            container.onRefreshTriggered = onPullToRefresh
+        },
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)

@@ -138,6 +138,8 @@ fun SwipeableGamingUrlBar(
     isTunnelEnabled: Boolean = false,
     onToggleTunnel: () -> Unit = {},
     onOpenTunnelConfig: () -> Unit = {},
+    isPullToRefreshEnabled: Boolean = true,
+    onTogglePullToRefresh: () -> Unit = {},
     onClearBrowserData: () -> Unit = {},
     orientationMode: ScreenOrientationMode = ScreenOrientationMode.AUTO,
     onToggleOrientationMode: () -> Unit = {},
@@ -616,7 +618,7 @@ fun SwipeableGamingUrlBar(
                         }
                     }
 
-                    // 3. Ad-Blocker & Privacy Controls Card
+                    // 3. Browser, Ad-Blocker & Privacy Controls Card
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -630,12 +632,78 @@ fun SwipeableGamingUrlBar(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "PRIVACY, ADS & STORAGE",
+                                text = "BROWSER, PRIVACY & STORAGE",
                                 color = TextMuted,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
                             )
+
+                            // Pull-to-Refresh Gesture Toggle Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(DarkSurfaceElevated)
+                                    .clickable { onTogglePullToRefresh() }
+                                    .testTag("quick_settings_pull_to_refresh_row")
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = "Pull to Refresh",
+                                        tint = if (isPullToRefreshEnabled) CyberCyan else TextMuted,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Pull to Refresh",
+                                            color = TextPrimary,
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 17.sp,
+                                            letterSpacing = 0.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (isPullToRefreshEnabled) {
+                                                "Active • Swipe down from top to reload"
+                                            } else {
+                                                "Disabled • Off to avoid accidental swipes"
+                                            },
+                                            color = if (isPullToRefreshEnabled) CyberCyan else TextSecondary,
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.5.sp,
+                                            letterSpacing = 0.sp
+                                        )
+                                    }
+                                }
+
+                                Switch(
+                                    checked = isPullToRefreshEnabled,
+                                    onCheckedChange = { onTogglePullToRefresh() },
+                                    modifier = Modifier.testTag("quick_settings_pull_to_refresh_switch"),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = CyberCyan,
+                                        checkedTrackColor = CyberCyan.copy(alpha = 0.3f),
+                                        uncheckedThumbColor = TextMuted,
+                                        uncheckedTrackColor = DarkBackground
+                                    )
+                                )
+                            }
 
                             // Ad-Blocker DNS Filtering Row
                             Row(
