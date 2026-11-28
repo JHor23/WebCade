@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,14 +20,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -60,20 +68,25 @@ import com.example.ui.theme.DarkBackground
 import com.example.ui.theme.DarkBorder
 import com.example.ui.theme.DarkSurface
 import com.example.ui.theme.DarkSurfaceElevated
+import com.example.ui.theme.GamerAmber
 import com.example.ui.theme.NeonPink
 import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BookmarkDialog(
     initialUrl: String,
     initialTitle: String,
     initialUa: UserAgentMode,
+    initialCategory: String = BookmarkManager.DEFAULT_CATEGORY,
+    initialPinned: Boolean = false,
+    availableCategories: List<String> = BookmarkManager.PRESET_CATEGORIES,
     existingBookmark: SiteBookmark? = null,
     onDismiss: () -> Unit,
-    onSave: (title: String, url: String, preferredUa: UserAgentMode) -> Unit,
+    onSave: (title: String, url: String, preferredUa: UserAgentMode, category: String, isPinned: Boolean) -> Unit,
     onDelete: ((SiteBookmark) -> Unit)? = null
 ) {
     val isEditing = existingBookmark != null
@@ -92,6 +105,20 @@ fun BookmarkDialog(
     }
     var selectedUa by remember(existingBookmark, initialUa) {
         mutableStateOf(existingBookmark?.preferredUa ?: initialUa)
+    }
+    var selectedCategory by remember(existingBookmark, initialCategory) {
+        mutableStateOf(BookmarkManager.normalizeCategory(existingBookmark?.category ?: initialCategory))
+    }
+    var isPinned by remember(existingBookmark, initialPinned) {
+        mutableStateOf(existingBookmark?.isPinned ?: initialPinned)
+    }
+    var isCustomFolderOpen by remember { mutableStateOf(false) }
+    var customFolderInput by remember { mutableStateOf("") }
+
+    val mergedCategories = remember(availableCategories, selectedCategory) {
+        (BookmarkManager.PRESET_CATEGORIES + availableCategories + listOf(selectedCategory))
+            .map { BookmarkManager.normalizeCategory(it) }
+            .distinct()
     }
 
     Dialog(
@@ -124,6 +151,7 @@ fun BookmarkDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -134,6 +162,7 @@ fun BookmarkDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -151,19 +180,22 @@ fun BookmarkDialog(
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
-                            Column {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = if (isEditing) "EDIT BOOKMARK" else "SAVE BOOKMARK",
                                     color = CyberCyan,
                                     fontSize = 14.sp,
+                                    lineHeight = 16.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Black,
                                     letterSpacing = 0.6.sp
                                 )
                                 Text(
-                                    text = "Quick-launch website with preferred browser mode",
+                                    text = "Organize by folder, pin to top & set browser mode",
                                     color = TextSecondary,
-                                    fontSize = 11.sp
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.sp
                                 )
                             }
                         }
@@ -281,12 +313,195 @@ fun BookmarkDialog(
                             .testTag("bookmark_url_input")
                     )
 
+                    // Folder / Category & Pin Section
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Folder,
+                                    contentDescription = null,
+                                    tint = CyberCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "FOLDER / CATEGORY",
+                                    color = TextMuted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Surface(
+                                onClick = { isPinned = !isPinned },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isPinned) GamerAmber.copy(alpha = 0.16f) else DarkSurfaceElevated,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isPinned) GamerAmber.copy(alpha = 0.8f) else DarkBorder
+                                ),
+                                modifier = Modifier.testTag("bookmark_pin_toggle_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                        contentDescription = if (isPinned) "Pinned to Top" else "Pin to Top",
+                                        tint = if (isPinned) GamerAmber else TextSecondary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = if (isPinned) "Pinned" else "Pin to Top",
+                                        color = if (isPinned) GamerAmber else TextSecondary,
+                                        fontSize = 11.sp,
+                                        lineHeight = 13.sp,
+                                        letterSpacing = 0.sp,
+                                        fontWeight = if (isPinned) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            mergedCategories.forEach { category ->
+                                val isSelected = selectedCategory.equals(category, ignoreCase = true)
+                                Surface(
+                                    onClick = {
+                                        selectedCategory = category
+                                        isCustomFolderOpen = false
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isSelected) CyberCyan else DarkSurfaceElevated,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) CyberCyan else DarkBorder
+                                    ),
+                                    modifier = Modifier
+                                        .align(Alignment.CenterVertically)
+                                        .testTag("bookmark_folder_chip_${category.lowercase().replace(" ", "_")}")
+                                ) {
+                                    Text(
+                                        text = category,
+                                        color = if (isSelected) DarkBackground else TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        letterSpacing = 0.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = { isCustomFolderOpen = !isCustomFolderOpen },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isCustomFolderOpen) NeonPurple.copy(alpha = 0.2f) else DarkSurfaceElevated,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isCustomFolderOpen) NeonPurple else DarkBorder
+                                ),
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .testTag("bookmark_custom_folder_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Add,
+                                        contentDescription = "New Folder",
+                                        tint = NeonPurple,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Custom",
+                                        color = NeonPurple,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        letterSpacing = 0.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isCustomFolderOpen) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = customFolderInput,
+                                    onValueChange = { customFolderInput = it.take(24) },
+                                    placeholder = {
+                                        Text("Folder name (e.g. MMO, Retro)", color = TextMuted, fontSize = 12.sp)
+                                    },
+                                    singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = NeonPurple,
+                                        unfocusedBorderColor = DarkBorder,
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary,
+                                        focusedContainerColor = DarkSurfaceElevated,
+                                        unfocusedContainerColor = DarkSurfaceElevated
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("bookmark_custom_folder_input")
+                                )
+                                Button(
+                                    onClick = {
+                                        if (customFolderInput.isNotBlank()) {
+                                            selectedCategory = BookmarkManager.normalizeCategory(customFolderInput)
+                                            customFolderInput = ""
+                                            isCustomFolderOpen = false
+                                        }
+                                    },
+                                    enabled = customFolderInput.isNotBlank(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = NeonPurple),
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("bookmark_custom_folder_apply_btn")
+                                ) {
+                                    Text(
+                                        "Use",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Preferred User Agent selector
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "PREFERRED USER AGENT",
                             color = TextMuted,
                             fontSize = 11.sp,
+                            lineHeight = 14.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
@@ -325,6 +540,8 @@ fun BookmarkDialog(
                                             text = shortLabel,
                                             color = if (isSelected) Color.White else TextSecondary,
                                             fontSize = 11.5.sp,
+                                            lineHeight = 14.sp,
+                                            letterSpacing = 0.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -377,7 +594,13 @@ fun BookmarkDialog(
                         Button(
                             onClick = {
                                 if (urlText.isNotBlank()) {
-                                    onSave(titleText.trim(), urlText.trim(), selectedUa)
+                                    onSave(
+                                        titleText.trim(),
+                                        urlText.trim(),
+                                        selectedUa,
+                                        BookmarkManager.normalizeCategory(selectedCategory),
+                                        isPinned
+                                    )
                                     onDismiss()
                                 }
                             },
@@ -396,7 +619,8 @@ fun BookmarkDialog(
                                 text = if (isEditing) "Save Changes" else "Save Bookmark",
                                 color = DarkBackground,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 13.sp
+                                fontSize = 13.sp,
+                                maxLines = 1
                             )
                         }
                     }

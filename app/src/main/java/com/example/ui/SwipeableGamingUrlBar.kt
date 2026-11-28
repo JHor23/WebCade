@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -137,8 +138,10 @@ fun SwipeableGamingUrlBar(
     val clipboardManager = LocalClipboardManager.current
     val scrollState = rememberScrollState()
 
-    LaunchedEffect(currentUrl) {
-        urlInputText = currentUrl
+    LaunchedEffect(isVisible, currentUrl) {
+        if (isVisible) {
+            urlInputText = currentUrl
+        }
     }
 
     fun submit() {
@@ -182,7 +185,11 @@ fun SwipeableGamingUrlBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -207,9 +214,13 @@ fun SwipeableGamingUrlBar(
                                 text = pageTitle.ifBlank { currentUrl },
                                 color = TextSecondary,
                                 fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                letterSpacing = 0.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp)
+                                    .basicMarquee()
                             )
                         }
                     }

@@ -495,5 +495,101 @@ class ExampleRobolectricTest {
     reloadedManager.clearAllBookmarks()
     assertTrue(reloadedManager.bookmarks.value.isEmpty())
   }
+
+  @Test
+  fun `test GamingWebClient doUpdateVisitedHistory keeps live webState url updated across navigation`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val adBlockManager = com.example.browser.AdBlockManager(context)
+    val cacheManager = com.example.browser.GameAssetCacheManager(context)
+    val client = com.example.browser.GamingWebClient(
+      adBlockManager = adBlockManager,
+      gameAssetCacheManager = cacheManager,
+      onCustomViewChanged = { _, _ -> }
+    )
+
+    // Initial search page load
+    client.webViewClient.onPageStarted(null, "https://www.google.com/search?q=pokecatch", null)
+    assertEquals("https://www.google.com/search?q=pokecatch", client.webState.value.url)
+
+    // User clicks search result or SPA navigates -> doUpdateVisitedHistory updates webState.url
+    client.webViewClient.doUpdateVisitedHistory(null, "https://pokecatch-online.netlify.app/#", false)
+    assertEquals("https://pokecatch-online.netlify.app/#", client.webState.value.url)
+
+    // Blank / about:blank should not overwrite valid current URL
+    client.webViewClient.doUpdateVisitedHistory(null, "about:blank", false)
+    assertEquals("https://pokecatch-online.netlify.app/#", client.webState.value.url)
+  }
+
+  @Test
+  fun `test BookmarkManager pinning, folders, reordering, sorting, and legacy JSON compatibility`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+
+    // Write legacy bookmark JSON without category or isPinned fields
+    val prefs = context.getSharedPreferences("webcade_bookmarks_pref", Context.MODE_PRIVATE)
+    val legacyJson = """
+      [
+        {
+          "id": "legacy-1",
+          "title": "Legacy Site",
+          "url": "https://pokebonk.com",
+          "preferredUa": "MOBILE",
+          "createdAt": 1700000000000
+        }
+      ]
+    """.trimIndent()
+    prefs.edit().putString("saved_bookmarks_v1", legacyJson).commit()
+
+    val manager = com.example.model.BookmarkManager(context)
+    assertEquals(1, manager.bookmarks.value.size)
+    val migrated = manager.bookmarks.value.first()
+    assertEquals(com.example.model.BookmarkManager.DEFAULT_CATEGORY, migrated.category)
+    assertFalse(migrated.isPinned)
+
+    // Add categorized bookmarks
+    val xbox = manager.addBookmark(
+      url = "https://www.xbox.com/play",
+      title = "Xbox Cloud",
+      preferredUa = com.example.model.UserAgentMode.DESKTOP_CHROME,
+      category = "Cloud",
+      isPinned = false
+    )!!
+    val krunker = manager.addBookmark(
+      url = "https://krunker.io",
+      title = "Alpha Krunker",
+      preferredUa = com.example.model.UserAgentMode.DESKTOP_CHROME,
+      category = "Games",
+      isPinned = false
+    )!!
+
+    // Pin Xbox Cloud -> should jump ahead of unpinned bookmarks
+    assertTrue(manager.togglePinBookmark(xbox.id))
+    assertEquals(xbox.id, manager.bookmarks.value.first().id)
+    assertTrue(manager.bookmarks.value.first().isPinned)
+
+    // Pin Legacy Site -> pinned list has [Legacy Site, Xbox Cloud]
+    assertTrue(manager.togglePinBookmark(migrated.id))
+    assertEquals(listOf(migrated.id, xbox.id, krunker.id), manager.bookmarks.value.map { it.id })
+
+    // Reorder within pinned group (move Xbox Cloud up)
+    assertTrue(manager.moveBookmark(xbox.id, moveUp = true))
+    assertEquals(listOf(xbox.id, migrated.id, krunker.id), manager.bookmarks.value.map { it.id })
+
+    // Reassign folder
+    assertTrue(manager.setBookmarkCategory(migrated.id, "MMO"))
+    assertEquals("MMO", manager.findByUrl("https://pokebonk.com")?.category)
+
+    // Sort alphabetically keeps pinned items ahead of unpinned items
+    manager.sortBookmarksAlphabetically()
+    val sortedIds = manager.bookmarks.value.map { it.title }
+    assertEquals(listOf("Legacy Site", "Xbox Cloud", "Alpha Krunker"), sortedIds)
+
+    // Reload from SharedPreferences to verify full persistence
+    val reloaded = com.example.model.BookmarkManager(context)
+    assertEquals(listOf("Legacy Site", "Xbox Cloud", "Alpha Krunker"), reloaded.bookmarks.value.map { it.title })
+    assertEquals("MMO", reloaded.findByUrl("https://pokebonk.com")?.category)
+    assertTrue(reloaded.findByUrl("https://pokebonk.com")?.isPinned == true)
+
+    reloaded.clearAllBookmarks()
+  }
 }
 

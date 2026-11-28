@@ -130,6 +130,8 @@ fun GamingBrowserScreen(
     var bookmarkDraftUrl by remember { mutableStateOf("") }
     var bookmarkDraftTitle by remember { mutableStateOf("") }
     var bookmarkDraftUa by remember { mutableStateOf(UserAgentMode.DESKTOP_CHROME) }
+    var bookmarkDraftCategory by remember { mutableStateOf(BookmarkManager.DEFAULT_CATEGORY) }
+    var bookmarkDraftPinned by remember { mutableStateOf(false) }
 
     var webViewInstance by remember { mutableStateOf<WebView?>(null) }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
@@ -278,6 +280,8 @@ fun GamingBrowserScreen(
         bookmarkDraftUrl = existing?.url ?: initialUrl
         bookmarkDraftTitle = existing?.title ?: initialTitle
         bookmarkDraftUa = existing?.preferredUa ?: initialUa
+        bookmarkDraftCategory = existing?.category ?: BookmarkManager.DEFAULT_CATEGORY
+        bookmarkDraftPinned = existing?.isPinned ?: false
         isBookmarkDialogOpen = true
     }
 
@@ -286,6 +290,8 @@ fun GamingBrowserScreen(
         bookmarkDraftUrl = bookmark.url
         bookmarkDraftTitle = bookmark.title
         bookmarkDraftUa = bookmark.preferredUa
+        bookmarkDraftCategory = bookmark.category
+        bookmarkDraftPinned = bookmark.isPinned
         isBookmarkDialogOpen = true
     }
 
@@ -391,6 +397,39 @@ fun GamingBrowserScreen(
             onEditBookmark = { bookmark ->
                 openEditBookmark(bookmark)
             },
+            onTogglePinBookmark = { bookmark ->
+                bookmarkManager.togglePinBookmark(bookmark.id)
+            },
+            onMoveBookmark = { bookmark, moveUp, categoryFilter ->
+                bookmarkManager.moveBookmark(bookmark.id, moveUp, categoryFilter)
+            },
+            onChangeBookmarkCategory = { bookmark, category ->
+                bookmarkManager.setBookmarkCategory(bookmark.id, category)
+            },
+            onSortBookmarksAlphabetically = {
+                bookmarkManager.sortBookmarksAlphabetically()
+            },
+            onDeleteBookmark = { bookmark ->
+                bookmarkManager.removeBookmark(bookmark.id)
+                Toast.makeText(
+                    context,
+                    "Removed bookmark: ${bookmark.title}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onRemoveRecentUrl = { url ->
+                urlHistoryManager.removeUrl(url)
+                recentUrls = urlHistoryManager.getRecentUrls()
+            },
+            onClearRecentUrls = {
+                urlHistoryManager.clearHistory()
+                recentUrls = urlHistoryManager.getRecentUrls()
+                Toast.makeText(
+                    context,
+                    "Recent websites cleared",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
             controllerMode = controllerMode,
             onOpenControllerMapping = { isMappingDialogOpen = true },
             isAdBlockerEnabled = isAdBlockerEnabled,
@@ -494,21 +533,27 @@ fun GamingBrowserScreen(
 
             // 4. FULL-SCREEN QUICK SETTINGS & URL BAR: Only composed when requested via Phone Back button
             if (isUrlBarVisible) {
-                val activeUrlForBookmark = webState.url.ifBlank { currentUrl }
+                val activeBrowserUrl = webViewInstance?.url
+                    ?.takeIf { it.isNotBlank() && it != "about:blank" }
+                    ?: webState.url.takeIf { it.isNotBlank() && it != "about:blank" }
+                    ?: currentUrl
+                val activeBrowserTitle = webViewInstance?.title
+                    ?.takeIf { it.isNotBlank() }
+                    ?: webState.title
                 SwipeableGamingUrlBar(
                     isVisible = isUrlBarVisible,
-                    currentUrl = currentUrl,
+                    currentUrl = activeBrowserUrl,
                     recentUrls = recentUrls,
                     bookmarks = bookmarks,
-                    isCurrentUrlBookmarked = bookmarkManager.isBookmarked(activeUrlForBookmark),
+                    isCurrentUrlBookmarked = bookmarkManager.isBookmarked(activeBrowserUrl),
                     userAgentMode = userAgentMode,
                     onDismissUrlBar = { dismissUrlBar() },
                     onNavigateToUrl = { url, ua ->
                         launchUrl(url, ua)
                     },
                     onSaveBookmark = { urlInput, ua ->
-                        val targetUrl = urlInput.ifBlank { activeUrlForBookmark }
-                        val targetTitle = if (targetUrl == activeUrlForBookmark) webState.title else ""
+                        val targetUrl = urlInput.ifBlank { activeBrowserUrl }
+                        val targetTitle = if (targetUrl == activeBrowserUrl) activeBrowserTitle else ""
                         openBookmarkEditor(targetUrl, targetTitle, ua)
                     },
                     onEditBookmark = { bookmark ->
@@ -541,9 +586,9 @@ fun GamingBrowserScreen(
                     orientationMode = orientationMode,
                     onToggleOrientationMode = { toggleOrientation() },
                     onSetOrientationMode = { setOrientation(it) },
-                    pageTitle = webState.title,
-                    canGoBack = webState.canGoBack,
-                    canGoForward = webState.canGoForward,
+                    pageTitle = activeBrowserTitle,
+                    canGoBack = webViewInstance?.canGoBack() ?: webState.canGoBack,
+                    canGoForward = webViewInstance?.canGoForward() ?: webState.canGoForward,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -641,8 +686,15 @@ fun GamingBrowserScreen(
 
             // 8. Full Game Hub Dialog (Settings, controller diagnostic, user agent)
             if (isHubOpen) {
+                val activeHubUrl = webViewInstance?.url
+                    ?.takeIf { it.isNotBlank() && it != "about:blank" }
+                    ?: webState.url.takeIf { it.isNotBlank() && it != "about:blank" }
+                    ?: currentUrl
+                val activeHubTitle = webViewInstance?.title
+                    ?.takeIf { it.isNotBlank() }
+                    ?: webState.title
                 GameHubDialog(
-                    currentUrl = currentUrl,
+                    currentUrl = activeHubUrl,
                     recentUrls = recentUrls,
                     bookmarks = bookmarks,
                     userAgentMode = userAgentMode,
@@ -659,8 +711,8 @@ fun GamingBrowserScreen(
                         launchUrl(url, recommendedUa)
                     },
                     onSaveBookmark = { urlInput ->
-                        val targetUrl = urlInput.ifBlank { webState.url.ifBlank { currentUrl } }
-                        val targetTitle = if (targetUrl == webState.url) webState.title else ""
+                        val targetUrl = urlInput.ifBlank { activeHubUrl }
+                        val targetTitle = if (targetUrl == activeHubUrl) activeHubTitle else ""
                         openBookmarkEditor(targetUrl, targetTitle, userAgentMode)
                     },
                     onUserAgentChanged = { newUa ->
@@ -738,18 +790,37 @@ fun GamingBrowserScreen(
 
     // 12. Add / Edit Bookmark Dialog
     if (isBookmarkDialogOpen) {
+        val availableCategories = remember(bookmarks) {
+            (BookmarkManager.PRESET_CATEGORIES + bookmarks.map { it.category }).distinct()
+        }
         BookmarkDialog(
             initialUrl = bookmarkDraftUrl,
             initialTitle = bookmarkDraftTitle,
             initialUa = bookmarkDraftUa,
+            initialCategory = bookmarkDraftCategory,
+            initialPinned = bookmarkDraftPinned,
+            availableCategories = availableCategories,
             existingBookmark = editingBookmark,
             onDismiss = { isBookmarkDialogOpen = false },
-            onSave = { title, url, preferredUa ->
+            onSave = { title, url, preferredUa, category, isPinned ->
                 val target = editingBookmark
                 val saved = if (target != null) {
-                    bookmarkManager.updateBookmark(target.id, title, url, preferredUa)
+                    bookmarkManager.updateBookmark(
+                        id = target.id,
+                        newTitle = title,
+                        newUrl = url,
+                        newUa = preferredUa,
+                        newCategory = category,
+                        isPinned = isPinned
+                    )
                 } else {
-                    bookmarkManager.addBookmark(url, title, preferredUa)
+                    bookmarkManager.addBookmark(
+                        url = url,
+                        title = title,
+                        preferredUa = preferredUa,
+                        category = category,
+                        isPinned = isPinned
+                    )
                 }
                 if (saved != null) {
                     Toast.makeText(

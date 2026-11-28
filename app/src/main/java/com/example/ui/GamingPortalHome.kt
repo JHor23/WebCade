@@ -7,11 +7,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,25 +18,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
@@ -48,8 +39,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -77,7 +66,6 @@ import androidx.compose.ui.unit.sp
 import com.example.gamepad.ControllerMode
 import com.example.gamepad.GamepadStatus
 import com.example.model.BookmarkManager
-import com.example.model.GamingPresets
 import com.example.model.SiteBookmark
 import com.example.model.UserAgentMode
 import com.example.ui.theme.CyberCyan
@@ -102,6 +90,13 @@ fun GamingPortalHome(
     onLaunchUrl: (url: String, ua: UserAgentMode) -> Unit,
     onOpenAddBookmark: (initialUrl: String, initialTitle: String, initialUa: UserAgentMode) -> Unit = { _, _, _ -> },
     onEditBookmark: (SiteBookmark) -> Unit = {},
+    onTogglePinBookmark: (SiteBookmark) -> Unit = {},
+    onMoveBookmark: (bookmark: SiteBookmark, moveUp: Boolean, categoryFilter: String?) -> Unit = { _, _, _ -> },
+    onChangeBookmarkCategory: (SiteBookmark, String) -> Unit = { _, _ -> },
+    onSortBookmarksAlphabetically: () -> Unit = {},
+    onDeleteBookmark: (SiteBookmark) -> Unit = {},
+    onRemoveRecentUrl: (String) -> Unit = {},
+    onClearRecentUrls: () -> Unit = {},
     controllerMode: ControllerMode = ControllerMode.DEDICATED_GAMEPAD,
     onOpenControllerMapping: () -> Unit = {},
     isAdBlockerEnabled: Boolean = true,
@@ -115,23 +110,12 @@ fun GamingPortalHome(
 ) {
     var urlInput by remember { mutableStateOf("") }
     val clipboardManager = LocalClipboardManager.current
-    var selectedCategory by remember { mutableStateOf("All") }
     var isAboutMeOpen by remember { mutableStateOf(false) }
 
     fun submitUrl(input: String) {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return
         onLaunchUrl(trimmed, selectedUserAgent)
-    }
-
-    val categories = listOf("All", "Cloud Streaming", "Browser Games", "Diagnostics")
-
-    val filteredPlatforms = remember(selectedCategory) {
-        if (selectedCategory == "All") {
-            GamingPresets.platforms
-        } else {
-            GamingPresets.platforms.filter { it.category == selectedCategory }
-        }
     }
 
     val cutoutInsets = rememberMenuCutoutInsets()
@@ -650,394 +634,23 @@ fun GamingPortalHome(
                 }
             }
 
-            // Saved Website Bookmarks Section
+            // Unified Tabbed Game Library: Saved Bookmarks (with Folders/Organize), Recent Websites, and Gaming Platforms
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Bookmark,
-                                contentDescription = "Saved Bookmarks",
-                                tint = CyberCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "SAVED BOOKMARKS" + if (bookmarks.isNotEmpty()) " (${bookmarks.size})" else "",
-                                color = CyberCyan,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Surface(
-                            onClick = { onOpenAddBookmark(urlInput.trim(), "", selectedUserAgent) },
-                            color = DarkSurfaceElevated,
-                            shape = RoundedCornerShape(8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CyberCyan.copy(alpha = 0.55f)),
-                            modifier = Modifier.testTag("portal_new_bookmark_chip")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = "Add Bookmark",
-                                    tint = CyberCyan,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Add Bookmark",
-                                    color = CyberCyan,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-
-                    if (bookmarks.isEmpty()) {
-                        Surface(
-                            onClick = { onOpenAddBookmark(urlInput.trim(), "", selectedUserAgent) },
-                            color = DarkSurface,
-                            shape = RoundedCornerShape(12.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("portal_bookmarks_empty")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.BookmarkAdd,
-                                    contentDescription = null,
-                                    tint = NeonPurple,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "No bookmarks yet — tap Add Bookmark or save any active website from Quick Settings.",
-                                    color = TextSecondary,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp
-                                )
-                            }
-                        }
-                    } else {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            items(bookmarks, key = { it.id }) { bookmark ->
-                                val uaShort = when (bookmark.preferredUa) {
-                                    UserAgentMode.DESKTOP_CHROME -> "Desktop"
-                                    UserAgentMode.CHROME_OS -> "ChromeOS"
-                                    UserAgentMode.MOBILE -> "Mobile"
-                                }
-                                Card(
-                                    modifier = Modifier
-                                        .width(194.dp)
-                                        .clickable { onLaunchUrl(bookmark.url, bookmark.preferredUa) }
-                                        .testTag("portal_bookmark_card_${bookmark.id}"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, CyberCyan.copy(alpha = 0.45f))
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .padding(end = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Bookmark,
-                                                    contentDescription = null,
-                                                    tint = CyberCyan,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Text(
-                                                    text = bookmark.title,
-                                                    color = TextPrimary,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(CircleShape)
-                                                    .clickable { onEditBookmark(bookmark) }
-                                                    .padding(4.dp)
-                                                    .testTag("portal_edit_bookmark_${bookmark.id}"),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Edit,
-                                                    contentDescription = "Edit ${bookmark.title}",
-                                                    tint = TextSecondary,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                            }
-                                        }
-
-                                        Text(
-                                            text = BookmarkManager.deriveTitleFromUrl(bookmark.url),
-                                            color = TextSecondary,
-                                            fontSize = 10.5.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Surface(
-                                                color = NeonPurple.copy(alpha = 0.2f),
-                                                shape = RoundedCornerShape(5.dp)
-                                            ) {
-                                                Text(
-                                                    text = uaShort,
-                                                    color = NeonPurple,
-                                                    fontSize = 9.5.sp,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                            Icon(
-                                                imageVector = Icons.Default.PlayArrow,
-                                                contentDescription = "Open ${bookmark.title}",
-                                                tint = CyberCyan,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Recent URLs (if any exist)
-            if (recentUrls.isNotEmpty()) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.History,
-                                contentDescription = "Recent History",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "RECENT GAMING WEBSITES",
-                                color = TextSecondary,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            items(recentUrls) { recentUrl ->
-                                Surface(
-                                    modifier = Modifier
-                                        .clickable { onLaunchUrl(recentUrl, selectedUserAgent) }
-                                        .testTag("recent_url_chip"),
-                                    color = DarkSurface,
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Public,
-                                            contentDescription = "URL",
-                                            tint = CyberCyan,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = recentUrl.removePrefix("https://").removePrefix("http://"),
-                                            color = TextPrimary,
-                                            fontSize = 12.sp,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // All Gaming Services Section
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "ALL GAMING SERVICES & PLATFORMS",
-                        color = CyberCyan,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    // Category filters (uses LazyRow so "Diagnostics" never wraps vertically)
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(categories) { category ->
-                            val isSelected = selectedCategory == category
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedCategory = category },
-                                label = {
-                                    Text(
-                                        text = category,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CyberCyan,
-                                    selectedLabelColor = DarkBackground,
-                                    containerColor = DarkSurfaceElevated,
-                                    labelColor = TextSecondary
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.testTag("portal_category_${category.lowercase().replace(" ", "_")}")
-                            )
-                        }
-                    }
-
-                    // Grid of Gaming Platforms with consistent heights and clear typography
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        filteredPlatforms.chunked(2).forEach { rowPlatforms ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(IntrinsicSize.Min),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                rowPlatforms.forEach { platform ->
-                                    Card(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .clickable { onLaunchUrl(platform.url, platform.recommendedUa) }
-                                            .testTag("portal_platform_${platform.id}"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 9.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            // Row 1: Emoji + Name + Launch Arrow
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                                    modifier = Modifier.weight(1f)
-                                                ) {
-                                                    Text(text = platform.iconEmoji, fontSize = 16.sp)
-                                                    Text(
-                                                        text = platform.name,
-                                                        color = TextPrimary,
-                                                        fontSize = 11.5.sp,
-                                                        lineHeight = 13.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(3.dp))
-                                                Icon(
-                                                    imageVector = Icons.Default.PlayArrow,
-                                                    contentDescription = "Launch",
-                                                    tint = CyberCyan,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
-
-                                            // Row 2: Tag
-                                            Text(
-                                                text = platform.tag,
-                                                color = CyberCyan,
-                                                fontSize = 9.5.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-
-                                            // Row 3: Description with compact 2-line height
-                                            Text(
-                                                text = platform.description,
-                                                color = TextSecondary,
-                                                fontSize = 10.5.sp,
-                                                maxLines = 2,
-                                                lineHeight = 13.sp,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                                if (rowPlatforms.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                }
+                HomeLibraryHub(
+                    bookmarks = bookmarks,
+                    recentUrls = recentUrls,
+                    selectedUserAgent = selectedUserAgent,
+                    onLaunchUrl = onLaunchUrl,
+                    onOpenAddBookmark = onOpenAddBookmark,
+                    onEditBookmark = onEditBookmark,
+                    onTogglePinBookmark = onTogglePinBookmark,
+                    onMoveBookmark = onMoveBookmark,
+                    onChangeBookmarkCategory = onChangeBookmarkCategory,
+                    onSortBookmarksAlphabetically = onSortBookmarksAlphabetically,
+                    onDeleteBookmark = onDeleteBookmark,
+                    onRemoveRecentUrl = onRemoveRecentUrl,
+                    onClearRecentUrls = onClearRecentUrls
+                )
             }
         }
 

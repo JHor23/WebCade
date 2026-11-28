@@ -118,6 +118,19 @@ class GamingWebClient(
             }
         }
 
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            super.doUpdateVisitedHistory(view, url, isReload)
+            if (!url.isNullOrBlank() && url != "about:blank") {
+                adBlockManager.setCurrentGameHost(url)
+                _webState.value = _webState.value.copy(
+                    url = url,
+                    title = view?.title?.takeIf { it.isNotBlank() } ?: _webState.value.title,
+                    canGoBack = view?.canGoBack() ?: _webState.value.canGoBack,
+                    canGoForward = view?.canGoForward() ?: _webState.value.canGoForward
+                )
+            }
+        }
+
         override fun shouldInterceptRequest(
             view: WebView?,
             request: WebResourceRequest?
