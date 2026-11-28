@@ -1,19 +1,19 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,18 +35,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowForward
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Security
@@ -67,14 +65,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,10 +85,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BookmarkManager
-import com.example.model.GamingPresets
 import com.example.model.ScreenOrientationMode
 import com.example.model.SiteBookmark
 import com.example.model.UserAgentMode
@@ -100,8 +103,8 @@ import com.example.ui.theme.NeonPurple
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SwipeableGamingUrlBar(
     isVisible: Boolean,
@@ -113,7 +116,17 @@ fun SwipeableGamingUrlBar(
     onDismissUrlBar: () -> Unit,
     onNavigateToUrl: (String, UserAgentMode) -> Unit,
     onSaveBookmark: (String, UserAgentMode) -> Unit = { _, _ -> },
+    onOpenAddBookmark: (initialUrl: String, initialTitle: String, initialUa: UserAgentMode) -> Unit = { url, _, ua ->
+        onSaveBookmark(url, ua)
+    },
     onEditBookmark: (SiteBookmark) -> Unit = {},
+    onTogglePinBookmark: (SiteBookmark) -> Unit = {},
+    onMoveBookmark: (bookmark: SiteBookmark, moveUp: Boolean, categoryFilter: String?) -> Unit = { _, _, _ -> },
+    onChangeBookmarkCategory: (SiteBookmark, String) -> Unit = { _, _ -> },
+    onSortBookmarksAlphabetically: () -> Unit = {},
+    onDeleteBookmark: (SiteBookmark) -> Unit = {},
+    onRemoveRecentUrl: (String) -> Unit = {},
+    onClearRecentUrls: () -> Unit = {},
     onUserAgentChanged: (UserAgentMode) -> Unit,
     onReload: () -> Unit,
     onGoBack: () -> Unit,
@@ -210,17 +223,15 @@ fun SwipeableGamingUrlBar(
                             )
                         }
                         if (pageTitle.isNotBlank() || currentUrl.isNotBlank()) {
-                            Text(
+                            SlidingMarqueeText(
                                 text = pageTitle.ifBlank { currentUrl },
                                 color = TextSecondary,
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp,
-                                letterSpacing = 0.sp,
-                                maxLines = 1,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 2.dp)
-                                    .basicMarquee()
+                                    .testTag("quick_settings_header_title")
                             )
                         }
                     }
@@ -952,183 +963,26 @@ fun SwipeableGamingUrlBar(
                         }
                     }
 
-                    // 5. Saved Bookmarks & Cloud Gaming Presets Card
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = DarkSurface),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            if (bookmarks.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "SAVED BOOKMARKS (${bookmarks.size})",
-                                        color = CyberCyan,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 1.sp
-                                    )
-                                    Text(
-                                        text = "Tap to open",
-                                        color = TextMuted,
-                                        fontSize = 10.sp
-                                    )
-                                }
-
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    bookmarks.forEach { bookmark ->
-                                        Surface(
-                                            modifier = Modifier
-                                                .clickable {
-                                                    urlInputText = bookmark.url
-                                                    onNavigateToUrl(bookmark.url, bookmark.preferredUa)
-                                                    onDismissUrlBar()
-                                                }
-                                                .testTag("quick_bookmark_${bookmark.id}"),
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = CyberCyan.copy(alpha = 0.1f),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, CyberCyan.copy(alpha = 0.45f))
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Bookmark,
-                                                    contentDescription = null,
-                                                    tint = CyberCyan,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Text(
-                                                    text = bookmark.title,
-                                                    color = TextPrimary,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.Default.Edit,
-                                                    contentDescription = "Edit ${bookmark.title}",
-                                                    tint = TextSecondary,
-                                                    modifier = Modifier
-                                                        .size(16.dp)
-                                                        .clickable { onEditBookmark(bookmark) }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(2.dp))
-                            }
-
-                            Text(
-                                text = "CLOUD GAMING PRESETS & QUICK SHORTCUTS",
-                                color = TextMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
-                            )
-
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                GamingPresets.platforms.forEach { preset ->
-                                    Surface(
-                                        modifier = Modifier
-                                            .clickable {
-                                                urlInputText = preset.url
-                                                onNavigateToUrl(preset.url, preset.recommendedUa)
-                                                onDismissUrlBar()
-                                            }
-                                            .testTag("quick_preset_${preset.id}"),
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = DarkSurfaceElevated,
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(text = preset.iconEmoji, fontSize = 14.sp)
-                                            Text(
-                                                text = preset.name,
-                                                color = TextPrimary,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (recentUrls.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "RECENT WEBSITES",
-                                    color = TextMuted,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    recentUrls.take(3).forEach { recentUrl ->
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    urlInputText = recentUrl
-                                                    onNavigateToUrl(recentUrl, userAgentMode)
-                                                    onDismissUrlBar()
-                                                },
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = DarkBackground,
-                                            border = androidx.compose.foundation.BorderStroke(0.5.dp, DarkBorder)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Public,
-                                                    contentDescription = "Recent URL",
-                                                    tint = CyberCyan,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                                Text(
-                                                    text = recentUrl,
-                                                    color = TextSecondary,
-                                                    fontSize = 12.sp,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    // 5. Unified Tabbed Library Card (Saved Bookmarks, Recent Websites & Gaming Platforms)
+                    HomeLibraryHub(
+                        bookmarks = bookmarks,
+                        recentUrls = recentUrls,
+                        selectedUserAgent = userAgentMode,
+                        onLaunchUrl = { url, ua ->
+                            urlInputText = url
+                            onNavigateToUrl(url, ua)
+                            onDismissUrlBar()
+                        },
+                        onOpenAddBookmark = onOpenAddBookmark,
+                        onEditBookmark = onEditBookmark,
+                        onTogglePinBookmark = onTogglePinBookmark,
+                        onMoveBookmark = onMoveBookmark,
+                        onChangeBookmarkCategory = onChangeBookmarkCategory,
+                        onSortBookmarksAlphabetically = onSortBookmarksAlphabetically,
+                        onDeleteBookmark = onDeleteBookmark,
+                        onRemoveRecentUrl = onRemoveRecentUrl,
+                        onClearRecentUrls = onClearRecentUrls
+                    )
 
                     // 6. Gamepad Diagnostic & Full Hub Launcher Card
                     Card(
@@ -1250,6 +1104,94 @@ fun SwipeableGamingUrlBar(
                         textAlign = TextAlign.Center
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlidingMarqueeText(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 12.sp,
+    lineHeight: TextUnit = 16.sp,
+    fontWeight: FontWeight = FontWeight.Normal,
+    fontFamily: FontFamily? = null
+) {
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    var textWidthPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val gapDp = 44.dp
+    val gapPx = remember(density) { with(density) { gapDp.roundToPx() } }
+    val velocityPxPerSec = remember(density) { with(density) { 46.dp.toPx() } }
+    val scrollOffset = remember { Animatable(0f) }
+    val needsMarquee = viewportWidthPx > 0 && textWidthPx > viewportWidthPx
+
+    LaunchedEffect(text, textWidthPx, viewportWidthPx) {
+        scrollOffset.snapTo(0f)
+        if (viewportWidthPx > 0 && textWidthPx > viewportWidthPx) {
+            val cyclePx = (textWidthPx + gapPx).toFloat()
+            val durationMs = ((cyclePx / velocityPxPerSec) * 1000f).toInt().coerceAtLeast(1500)
+            delay(350L)
+            while (true) {
+                scrollOffset.animateTo(
+                    targetValue = cyclePx,
+                    animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
+                )
+                scrollOffset.snapTo(0f)
+                delay(750L)
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .onSizeChanged { size ->
+                if (viewportWidthPx != size.width) {
+                    viewportWidthPx = size.width
+                }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Row(
+            modifier = Modifier
+                .wrapContentWidth(unbounded = true, align = Alignment.Start)
+                .graphicsLayer {
+                    translationX = if (needsMarquee) -scrollOffset.value else 0f
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = text,
+                color = color,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                letterSpacing = 0.sp,
+                fontWeight = fontWeight,
+                fontFamily = fontFamily,
+                maxLines = 1,
+                softWrap = false,
+                onTextLayout = { result ->
+                    if (textWidthPx != result.size.width) {
+                        textWidthPx = result.size.width
+                    }
+                }
+            )
+            if (needsMarquee) {
+                Spacer(modifier = Modifier.width(gapDp))
+                Text(
+                    text = text,
+                    color = color,
+                    fontSize = fontSize,
+                    lineHeight = lineHeight,
+                    letterSpacing = 0.sp,
+                    fontWeight = fontWeight,
+                    fontFamily = fontFamily,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }

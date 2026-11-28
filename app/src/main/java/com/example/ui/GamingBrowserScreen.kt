@@ -556,8 +556,44 @@ fun GamingBrowserScreen(
                         val targetTitle = if (targetUrl == activeBrowserUrl) activeBrowserTitle else ""
                         openBookmarkEditor(targetUrl, targetTitle, ua)
                     },
+                    onOpenAddBookmark = { url, title, ua ->
+                        openBookmarkEditor(url, title, ua)
+                    },
                     onEditBookmark = { bookmark ->
                         openEditBookmark(bookmark)
+                    },
+                    onTogglePinBookmark = { bookmark ->
+                        bookmarkManager.togglePinBookmark(bookmark.id)
+                    },
+                    onMoveBookmark = { bookmark, moveUp, categoryFilter ->
+                        bookmarkManager.moveBookmark(bookmark.id, moveUp, categoryFilter)
+                    },
+                    onChangeBookmarkCategory = { bookmark, category ->
+                        bookmarkManager.setBookmarkCategory(bookmark.id, category)
+                    },
+                    onSortBookmarksAlphabetically = {
+                        bookmarkManager.sortBookmarksAlphabetically()
+                    },
+                    onDeleteBookmark = { bookmark ->
+                        bookmarkManager.removeBookmark(bookmark.id)
+                        Toast.makeText(
+                            context,
+                            "Removed bookmark: ${bookmark.title}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onRemoveRecentUrl = { url ->
+                        urlHistoryManager.removeUrl(url)
+                        recentUrls = urlHistoryManager.getRecentUrls()
+                    },
+                    onClearRecentUrls = {
+                        urlHistoryManager.clearHistory()
+                        recentUrls = urlHistoryManager.getRecentUrls()
+                        Toast.makeText(
+                            context,
+                            "Recent websites cleared",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     },
                     onUserAgentChanged = { userAgentMode = it },
                     onReload = { webViewInstance?.reload() },
